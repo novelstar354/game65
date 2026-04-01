@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Quaridor</title>
+<link rel="icon" href="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRINMRBF4oFFg25gXTkwQn-4EPaoUdgqNW55A&s" sizes="16x16" type="image/png" /> 
+<style>
+body{margin:0;background:#05050a;color:#0ff;font-family:sans-serif;text-align:center;user-select: none;
+  -webkit-user-select: none;}
+#ui{margin:10px;}
+button{margin:4px;padding:6px 12px;border:1px solid #0ff;background:#0a0a12;color:#0ff;border-radius:8px;}
+button.active{background:#0ff;color:#000;}
+#board{display:grid;grid-template-columns:repeat(9,1fr);gap:6px;width:min(90vw,500px);margin:auto;}
+.cell{aspect-ratio:1;background:#0c0c18;border-radius:8px;position:relative;box-shadow:0 0 6px #0ff6 inset;}
+.cell.move{box-shadow:0 0 14px #0f0 inset;}
+.player{width:70%;height:70%;border-radius:50%;margin:auto;margin-top:15%;}
+.p1{background:#f0f;box-shadow:0 0 10px #f0f;}
+.p2{background:#0ff;box-shadow:0 0 10px #0ff;}
+.wallH,.wallV{position:absolute;background:#ff0;box-shadow:0 0 8px #ff0;}
+.wallH{height:6px;width:100%;bottom:-6px;}
+.wallV{width:6px;height:100%;right:-6px;}
+.preview{position:absolute;background:#ff05;pointer-events:none;}
+</style>
+</head>
+<body>
+<h2>Quaridor</h2>
+<div id="ui">
+<button id="moveBtn" onclick="setMode('move')">移動(M)</button>
+<button id="wallBtn" onclick="setMode('wall')">壁(W)</button>
+<button id="hBtn" onclick="setDir('h')">横(H)</button>
+<button id="vBtn" onclick="setDir('v')">縦(V)</button>
+</div>
+<div id="info"></div>
+<div id="board"></div>
+
+<script>
+const SIZE=9;
+let turn=1;
+let dir='h';
+let mode='move';
+let players={1:{x:4,y:0,w:10},2:{x:4,y:8,w:10}};
+let wallsH=new Set();
+let wallsV=new Set();
+let preview=[];
+
+const board=document.getElementById('board');
+const info=document.getElementById('info');
+const moveBtn=document.getElementById('moveBtn');
+const wallBtn=document.getElementById('wallBtn');
+const hBtn=document.getElementById('hBtn');
+const vBtn=document.getElementById('vBtn');
+
+function setMode(m){mode=m;draw();}
+function setDir(d){dir=d;draw();}
+
+function draw(){
+ board.innerHTML='';
+ info.textContent=`P${turn} 壁:${players[turn].w} | モード:${mode} | 向き:${dir}`;
+ moveBtn.classList.toggle('active',mode==='move');
+ wallBtn.classList.toggle('active',mode==='wall');
+ hBtn.classList.toggle('active',dir==='h');
+ vBtn.classList.toggle('active',dir==='v');
+
+ for(let y=0;y<SIZE;y++){
+  for(let x=0;x<SIZE;x++){
+   let d=document.createElement('div');
+   d.className='cell';
+
+   if(mode==='move' && canMove(x,y)) d.classList.add('move');
+
+   if(players[1].x===x&&players[1].y===y){let p=document.createElement('div');p.className='player p1';d.appendChild(p);} 
+   if(players[2].x===x&&players[2].y===y){let p=document.createElement('div');p.className='player p2';d.appendChild(p);} 
+
+   if(wallsH.has(x+','+y)){let w=document.createElement('div');w.className='wallH';d.appendChild(w);} 
+   if(wallsV.has(x+','+y)){let w=document.createElement('div');w.className='wallV';d.appendChild(w);} 
+
+   if(mode==='wall'){
+     d.onmouseenter=()=>showPreview(x,y);
+     d.onmouseleave=clearPreview;
+   }
+
+   d.onclick=()=>{
+     if(mode==='move') move(x,y);
+     else placeWall(x,y);
+   };
+
+   board.appendChild(d);
+  }
+ }
+}
+
+function clearPreview(){preview.forEach(p=>p.remove());preview=[];}
+
+function showPreview(x,y){
+ clearPreview();
+ let coords = dir==='h'?[[x,y],[x+1,y]]:[[x,y],[x,y+1]];
+ coords.forEach(([cx,cy])=>{
+  let cell=board.children[cy*SIZE+cx];
+  if(!cell) return;
+  let p=document.createElement('div');p.className='preview';p.style.inset='0';cell.appendChild(p);
+  preview.push(p);
+ });
+}
+
+function blocked(x,y,dx,dy){
+ if(dx===1) return wallsV.has(x+','+y);
+ if(dx===-1) return wallsV.has((x-1)+','+y);
+ if(dy===1) return wallsH.has(x+','+y);
+ if(dy===-1) return wallsH.has(x+','+(y-1));
+}
+
+function canMove(x,y){
+ let p=players[turn];
+ let op=players[3-turn];
+ let dx=x-p.x,dy=y-p.y;
+
+ if(Math.abs(dx)+Math.abs(dy)===1){
+  if(blocked(p.x,p.y,dx,dy)) return false;
+  if(x===op.x&&y===op.y) return false;
+  return true;
+ }
+
+ if(Math.abs(p.x-op.x)+Math.abs(p.y-op.y)===1){
+  let jx=op.x+(op.x-p.x);
+  let jy=op.y+(op.y-p.y);
+
+  if(!blocked(op.x,op.y,op.x-p.x,op.y-p.y)){
+   if(x===jx&&y===jy) return true;
+  } else {
+   let dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+   for(let [dx2,dy2] of dirs){
+    let nx=op.x+dx2,ny=op.y+dy2;
+    if(Math.abs(dx2)+Math.abs(dy2)!==1) continue;
+    if(!blocked(op.x,op.y,dx2,dy2) && x===nx&&y===ny) return true;
+   }
+  }
+ }
+ return false;
+}
+
+function move(x,y){
+ if(!canMove(x,y)) return;
+ players[turn].x=x;players[turn].y=y;
+ if((turn===1&&y===8)||(turn===2&&y===0)){alert('P'+turn+' WIN');location.reload();}
+ turn=3-turn;draw();
+}
+
+function placeWall(x,y){
+ if(players[turn].w<=0) return;
+ let coords = dir==='h'?[[x,y],[x+1,y]]:[[x,y],[x,y+1]];
+
+ for(let [cx,cy] of coords){
+  if(wallsH.has(cx+','+cy)||wallsV.has(cx+','+cy)) return;
+ }
+
+ coords.forEach(([cx,cy])=>{
+  if(dir==='h') wallsH.add(cx+','+cy);
+  else wallsV.add(cx+','+cy);
+ });
+
+ if(!pathExists(1)||!pathExists(2)){
+  coords.forEach(([cx,cy])=>{
+   if(dir==='h') wallsH.delete(cx+','+cy);
+   else wallsV.delete(cx+','+cy);
+  });
+  return;
+ }
+
+ players[turn].w--;
+ turn=3-turn;
+ draw();
+}
+
+function pathExists(p){
+ let goal=p===1?8:0;
+ let q=[[players[p].x,players[p].y]];
+ let seen=new Set();
+
+ while(q.length){
+  let [x,y]=q.shift();
+  if(y===goal) return true;
+  let key=x+','+y;
+  if(seen.has(key)) continue;
+  seen.add(key);
+
+  [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dy])=>{
+   let nx=x+dx,ny=y+dy;
+   if(nx<0||ny<0||nx>=9||ny>=9) return;
+   if(!blocked(x,y,dx,dy)) q.push([nx,ny]);
+  });
+ }
+ return false;
+}
+
+/* キーボード操作 */
+document.addEventListener('keydown',e=>{
+ // モード切替
+ if(e.key==='m') setMode('move');
+ if(e.key==='w') setMode('wall');
+
+ // 壁向き
+ if(e.key==='h') setDir('h');
+ if(e.key==='v') setDir('v');
+
+ // 移動
+ if(mode==='move'){
+  let p=players[turn];
+  let dirs={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0],w:[0,-1],s:[0,1],a:[-1,0],d:[1,0]};
+  let d=dirs[e.key];
+  if(!d) return;
+  let nx=p.x+d[0],ny=p.y+d[1];
+  if(nx>=0&&ny>=0&&nx<9&&ny<9) move(nx,ny);
+ }
+});
+
+draw();
+</script>
+</body>
+</html>
